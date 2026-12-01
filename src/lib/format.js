@@ -24,6 +24,7 @@ export const FIELD_LABEL = {
   note: '备注',
   pinned: '置顶',
   isDoing: '进行中标记',
+  snoozeUntil: '延后至',
   attachments: '截图'
 }
 
@@ -31,7 +32,9 @@ export function fieldText(field, value) {
   if (field === 'status') return STATUS_LABEL[value] || value || '—'
   if (field === 'pinned' || field === 'isDoing') return value ? '是' : '否'
   if (field === 'priority') return value || '—'
-  if (field === 'dueAt' || field === 'reminderAt') return value ? formatDate(value) : '—'
+  if (field === 'dueAt' || field === 'reminderAt' || field === 'snoozeUntil') {
+    return value ? formatDate(value) : '—'
+  }
   if (value === '' || value === null || value === undefined) return '—'
   const text = String(value)
   return text.length > 60 ? `${text.slice(0, 60)}…` : text

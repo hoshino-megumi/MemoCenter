@@ -1684,7 +1684,7 @@ textarea {
   flex: 0 0 auto;
 }
 
-/* 语义配色：完成=绿、创建=蓝、修改=黄；删除=红、归档=橙、附件=青 */
+/* 语义配色：完成=绿、创建=蓝、修改=黄；删除=红、归档=橙、附件=青、延后=紫 */
 .history-dot.kind-done {
   background: var(--ok);
 }
@@ -1707,6 +1707,11 @@ textarea {
 
 .history-dot.kind-attach {
   background: #4aa8a0;
+}
+
+/* 延后提醒：紫。固定色值，保证深色/浅色两套主题下都能与上面几种区分 */
+.history-dot.kind-snooze {
+  background: #8b7cd8;
 }
 
 .history-main {

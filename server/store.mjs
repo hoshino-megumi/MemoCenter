@@ -114,9 +114,16 @@ export function sanitize(input, base) {
     tags: tagsOf(src.tags ?? fallback.tags),
     dueAt: isoOrNull(src.dueAt ?? fallback.dueAt),
     reminderAt: isoOrNull(src.reminderAt ?? fallback.reminderAt),
+    // ⚠️ 取值优先级：本次提交值 > 旧值。顺序写反会让「更新」变成「只能清空、不能修改」。
+    // 曾经的写法是 `fallback.snoozeUntil || isoOrNull(src.snoozeUntil)`，旧值先短路命中，
+    // 于是「同一天第 2 次延后」的新时间被静默丢弃：snoozeUntil 冻在已过期的旧值上、
+    // reminderFiredAt 却被正常清空 → 这条待办立刻又被判定为「到点未提醒」，
+    // 只被 scheduler 的 RETRY_COOLDOWN 挡住，表现为「延后 10 分钟 → 2 分钟后又弹」。
+    // 三个分支必须都成立：显式 null 清空 / 合法 ISO 用新值 / 未传或非法则继承旧值。
+    // 尾部沿用 `||`（而非 `??`）是为了让非法旧值仍按原逻辑归 null，不改变既有数据取值。
     reminderFiredAt:
-      src.reminderFiredAt === null ? null : fallback.reminderFiredAt || isoOrNull(src.reminderFiredAt) || null,
-    snoozeUntil: src.snoozeUntil === null ? null : fallback.snoozeUntil || isoOrNull(src.snoozeUntil) || null,
+      src.reminderFiredAt === null ? null : isoOrNull(src.reminderFiredAt) || fallback.reminderFiredAt || null,
+    snoozeUntil: src.snoozeUntil === null ? null : isoOrNull(src.snoozeUntil) || fallback.snoozeUntil || null,
     note: str(src.note ?? fallback.note, 4000),
     attachments: attachmentsOf(src.attachments ?? fallback.attachments),
     pinned: Boolean(src.pinned ?? fallback.pinned ?? false),

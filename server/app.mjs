@@ -60,6 +60,22 @@ const dayStart = (d = Date.now()) => {
 
 const isSameDay = (a, b = Date.now()) => dayStart(a) === dayStart(b)
 
+/**
+ * 本地 HH:mm:ss。
+ *
+ * 变更历史是给人看的，直接塞 ISO（UTC）会让「17:20」显示成「09:20」，
+ * 排查「延后到几点」时反而误导，因此审计文案统一走本地时刻。
+ * @param {string|null|undefined} iso
+ * @returns {string}
+ */
+function clockOf(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  const p = (n) => String(n).padStart(2, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
 function buildFocus(store) {
   const now = Date.now()
   const all = store.list()
@@ -330,6 +346,20 @@ export function createAppServer({ store, distDir, onReminderAck }) {
           id,
           { snoozeUntil: until, reminderFiredAt: null },
           { actor, reason: `延后 ${minutes} 分钟` }
+        )
+        // 审计：snoozeUntil / reminderFiredAt 不在 history.mjs 的 TRACKED_FIELDS 里
+        // （产品决定：提醒是系统行为，不入变更流水账，否则每天每条提醒都记一笔，
+        //  会把真正的人工修改淹没），所以「用户点延后」原本在变更历史里毫无痕迹 ——
+        // 一旦落库被静默丢弃，只能靠 memos.json 快照反推（见 2026-12-01「延后失效」事故）。
+        // 这里只在 snooze 这一条路径上显式记一笔（dismiss / done 不记，done 已由 status 变化产生记录）：
+        // reason 同时给出「请求值」与「落库值」，正常时两者一致；不一致就说明写入链路出问题，
+        // 打开变更历史一眼可见，不必再去猜快照。
+        store.log(
+          id,
+          'snooze',
+          actor,
+          `延后 ${minutes} 分钟：请求至 ${clockOf(until)}，落库 ${clockOf(next.snoozeUntil)}`,
+          [{ field: 'snoozeUntil', from: memo.snoozeUntil || '', to: next.snoozeUntil || '' }]
         )
         onReminderAck?.({ memo: next, action, until })
         return sendJson(res, 200, next)

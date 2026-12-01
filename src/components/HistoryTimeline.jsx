@@ -12,7 +12,8 @@ const ACTION_LABEL = {
   unarchive: '取消归档',
   attach: '添加截图',
   detach: '删除截图',
-  import: '导入数据'
+  import: '导入数据',
+  snooze: '延后提醒'
 }
 
 const ACTOR_LABEL = { web: '网页', desktop: '桌面端', system: '系统' }
@@ -20,7 +21,7 @@ const COLLAPSED = 5
 
 /**
  * 变更圆点的语义配色：
- *   完成=绿、创建=蓝、修改=黄；删除类=红、归档类=橙、附件类=青。
+ *   完成=绿、创建=蓝、修改=黄；删除类=红、归档类=橙、附件类=青、延后提醒=紫。
  * 「完成」不是独立 action，而是 update 里 status 变成 done，需要按 change 内容识别。
  */
 function dotKind(entry) {
@@ -28,6 +29,7 @@ function dotKind(entry) {
   if (entry.action === 'delete' || entry.action === 'purge') return 'delete'
   if (entry.action === 'archive' || entry.action === 'unarchive') return 'archive'
   if (entry.action === 'attach' || entry.action === 'detach') return 'attach'
+  if (entry.action === 'snooze') return 'snooze'
   const changes = entry.changes || []
   if (changes.some((c) => c.field === 'status' && c.to === 'done')) return 'done'
   if (changes.some((c) => c.field === 'skippedAt' && c.to)) return 'archive'
