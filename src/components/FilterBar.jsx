@@ -1,12 +1,16 @@
 import { PRIORITIES, TYPES } from '../lib/format'
+import { DONE_WITHIN_OPTIONS } from '../lib/filters'
 
 export default function FilterBar({
   types,
   priorities,
   showDone,
+  doneWithin,
+  showDoneWithin,
   onToggleType,
   onTogglePriority,
   onToggleShowDone,
+  onChangeDoneWithin,
   onReset,
   activeCount
 }) {
@@ -39,6 +43,23 @@ export default function FilterBar({
           </button>
         ))}
       </div>
+
+      {/* 时间范围只对已完成 / 归档有意义，其余视图不渲染，避免出现"看不见效果的筛选" */}
+      {showDoneWithin && (
+        <div className="filter-group">
+          <span className="filter-label">完成时间</span>
+          {DONE_WITHIN_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={`chip ${doneWithin === option.value ? 'is-on' : ''}`}
+              onClick={() => onChangeDoneWithin(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="filter-end">
         <label className="switch">

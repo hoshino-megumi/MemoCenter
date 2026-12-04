@@ -13,6 +13,7 @@ const shapes = {
     </>
   ),
   close: <path d="M18 6L6 18M6 6l12 12" />,
+  chevron: <path d="M9 6l6 6-6 6" />,
   pin: (
     <>
       <path d="M12 17v5M9 3h6l-.6 5.2L18 12v2H6v-2l3.6-3.8L9 3z" />

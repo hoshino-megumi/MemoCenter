@@ -1,5 +1,15 @@
-export default function StatsBar({ stats }) {
+/**
+ * 统计卡片。
+ *
+ * @param {object} props
+ * @param {object} props.stats 统计数据（结算类视图下已完成/归档/完成率已切到时间窗口口径）
+ * @param {string} [props.scopeLabel] 时间窗口限定词（如「近 7 天」）。
+ *   结算类视图下这些数字随窗口变化，完成率与其它视图口径不同，必须标出以免误解；
+ *   「全部」不设窗口时传空串，标签保持为「完成率」。
+ */
+export default function StatsBar({ stats, scopeLabel = '' }) {
   const settled = stats.open + stats.done
+  const rateLabel = scopeLabel ? `${scopeLabel}完成率` : '完成率'
   const items = [
     {
       key: 'open',
@@ -15,7 +25,7 @@ export default function StatsBar({ stats }) {
       sub: stats.skipped > 0 ? `含跳过 ${stats.skipped}` : undefined
     },
     { key: 'overdue', label: '已逾期', value: stats.overdue, tone: stats.overdue > 0 ? 'danger' : '' },
-    { key: 'rate', label: '完成率', value: `${stats.rate}%`, sub: `${stats.done}/${settled}` }
+    { key: 'rate', label: rateLabel, value: `${stats.rate}%`, sub: `${stats.done}/${settled}` }
   ]
 
   return (

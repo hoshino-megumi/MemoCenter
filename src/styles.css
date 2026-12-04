@@ -668,10 +668,32 @@ textarea {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
   padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-family: inherit;
   font-size: 11px;
   letter-spacing: 0.05em;
+  text-align: left;
   color: var(--text-3);
+  cursor: pointer;
+}
+
+.group-head:hover {
+  color: var(--text-2);
+}
+
+/* 箭头：展开时朝下，收起时朝右（chevron 原形朝右） */
+.group-caret {
+  flex: 0 0 auto;
+  transform: rotate(90deg);
+  transition: transform 0.12s ease;
+}
+
+.group-head.is-collapsed .group-caret {
+  transform: rotate(0deg);
 }
 
 .group-count {
@@ -773,8 +795,33 @@ textarea {
   color: var(--text-3);
 }
 
-.pin-icon {
+/* 一键置顶：未置顶时只在悬停/选中时出现，已置顶则常显并高亮，
+   这样"这条是置顶的"一眼可见，也不用额外渲染第二个图钉表示状态 */
+.pin-btn {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.pin-btn:hover {
+  background: var(--hover);
   color: var(--accent);
+}
+
+.pin-btn.is-on {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.memo:hover .pin-btn,
+.memo.is-active .pin-btn {
+  opacity: 1;
 }
 
 .memo-meta {
@@ -845,6 +892,12 @@ textarea {
 
 .meta-due {
   color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 完成时间：与「完成」语义同色，和截止时间的灰色区分开 */
+.meta-done {
+  color: var(--ok);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1447,6 +1500,11 @@ textarea {
   .memo-actions {
     opacity: 1;
   }
+
+  /* 触屏没有悬停，置顶入口必须常显，否则永远点不到 */
+  .pin-btn {
+    opacity: 1;
+  }
 }
 
 @media (max-width: 1180px) {
@@ -1480,6 +1538,12 @@ textarea {
 
   .stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* 结算类视图的完成率会带时间限定词（如「近 7 天完成率」），
+     窄屏三列时左侧标题与右侧子数字容易互相挤压，允许换行更易读 */
+  .stat-head {
+    flex-wrap: wrap;
   }
 
   .search {

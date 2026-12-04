@@ -13,16 +13,20 @@ import { localDateKey } from './lib/repeat'
 import { api } from './lib/api'
 import { useMemos } from './hooks/useMemos'
 import {
+  DONE_WITHIN_DEFAULT,
+  DONE_WITHIN_OPTIONS,
   VIEWS,
   collectTags,
   computeStats,
   countView,
   filterMemos,
   groupMemos,
+  isSettledView,
+  sortGroups,
   sortMemos
 } from './lib/filters'
 
-function emptyFor(view, tag, q) {
+function emptyFor(view, tag, q, doneWithin) {
   if (q) return { title: '没有匹配的事项', sub: '换个关键词，或者清除筛选条件再试' }
   if (tag) return { title: `#${tag} 下暂无事项`, sub: '在事项详情里添加这个标签即可归入' }
   switch (view) {
@@ -35,9 +39,14 @@ function emptyFor(view, tag, q) {
     case 'nodue':
       return { title: '所有事项都设了截止时间', sub: '空档也可以用来处理临时插入的任务' }
     case 'done':
-      return { title: '还没有已完成的事项', sub: '完成一条就会出现在这里' }
+      // 时间范围把结果清空时，必须说清是"没有"还是"被筛掉了"，否则用户会以为数据丢了
+      return doneWithin > 0
+        ? { title: `近 ${doneWithin} 天没有已完成的事项`, sub: '把「完成时间」改成「全部」即可看到更早的记录' }
+        : { title: '还没有已完成的事项', sub: '完成一条就会出现在这里' }
     case 'archive':
-      return { title: '还没有归档的事项', sub: '做完不想留在列表里的事项，归档后仍可查' }
+      return doneWithin > 0
+        ? { title: `近 ${doneWithin} 天没有归档的事项`, sub: '把「完成时间」改成「全部」即可看到更早的记录' }
+        : { title: '还没有归档的事项', sub: '做完不想留在列表里的事项，归档后仍可查' }
     case 'trash':
       return { title: '回收站是空的', sub: '删除的事项会先放到这里，随时可以恢复' }
     default:
@@ -53,6 +62,14 @@ export default function App() {
   const [priorities, setPriorities] = useState([])
   const [showDone, setShowDone] = useState(false)
   const [sort, setSort] = useState('priority')
+  /**
+   * 已完成 / 归档的时间范围筛选（单位：天，0 = 全部），默认近 7 天。
+   *
+   * 只在 done / archive 视图生效（见下面 filterMemos 的传参），切走视图不影响其它视图 ——
+   * 与用户决策 4 的「切换视图到 done/archive 时默认近 7 天，切走时不影响其他视图」对齐。
+   * 用户在同一会话里改过的值会保留：反复进出视图时把选择重置回 7 天，比"记住我的选择"更烦人。
+   */
+  const [doneWithin, setDoneWithin] = useState(DONE_WITHIN_DEFAULT)
   const [selectedId, setSelectedId] = useState(null)
   const [toast, setToast] = useState(null)
   const [confirmState, setConfirmState] = useState(null)
@@ -227,30 +244,92 @@ export default function App() {
     return () => clearInterval(timer)
   }, [reload])
 
-  const filtered = useMemo(    () => sortMemos(filterMemos(memos, { view, tag, q, types, priorities, showDone }), sort),
-    [memos, view, tag, q, types, priorities, showDone, sort]
+  const settledView = isSettledView(view)
+  // filtered 的语义保持不变（仍排序后），它被 topbar 计数与"当前显示 N 条"复用。
+  const filtered = useMemo(
+    () =>
+      sortMemos(
+        filterMemos(memos, {
+          view,
+          tag,
+          q,
+          types,
+          priorities,
+          showDone,
+          // 时间范围只在本视图需要时下传：其它视图即使带着 doneWithin 也一律按 0 处理
+          doneWithin: isSettledView(view) ? doneWithin : 0
+        }),
+        sort
+      ),
+    [memos, view, tag, q, types, priorities, showDone, sort, doneWithin]
   )
-  const groups = useMemo(() => groupMemos(filtered, view), [filtered, view])
+  /**
+   * 分组后再逐组排序：未完成组跟随用户选的 sort（含置顶优先），
+   * 已完成 / 归档组固定按完成时间倒序并忽略置顶 —— 排序键跟随「分组语义」而不是全局共用，
+   * 这样同一条已完成事项在 done 视图与「全部 / 今天」里位置始终一致。
+   */
+  const groups = useMemo(() => sortGroups(groupMemos(filtered, view), view, sort), [filtered, view, sort])
   const stats = useMemo(() => computeStats(memos), [memos])
   const tags = useMemo(() => collectTags(memos), [memos])
-  const counts = useMemo(
-    () => ({
-      all: countView(memos, 'all'),
-      today: countView(memos, 'today'),
-      week: countView(memos, 'week'),
-      overdue: countView(memos, 'overdue'),
-      nodue: countView(memos, 'nodue'),
-      done: countView(memos, 'done'),
-      archive: countView(memos, 'archive'),
+  const counts = useMemo(() => {
+    /**
+     * 侧栏计数必须和列表看到的一致：结算类视图把当前时间窗口传下去，
+     * 其它视图一律传 0（否则切到「全部 / 今天」时侧栏的已完成数字会被悄悄改小）。
+     */
+    const scope = { doneWithin: settledView ? doneWithin : 0 }
+    return {
+      all: countView(memos, 'all', scope),
+      today: countView(memos, 'today', scope),
+      week: countView(memos, 'week', scope),
+      overdue: countView(memos, 'overdue', scope),
+      nodue: countView(memos, 'nodue', scope),
+      done: countView(memos, 'done', scope),
+      archive: countView(memos, 'archive', scope),
       trash: countView(memos, 'trash')
-    }),
-    [memos]
-  )
+    }
+  }, [memos, settledView, doneWithin])
+
+  /**
+   * 统计卡片用的数字。
+   *
+   * 结算类视图下「已完成 / 归档」与完成率的分子分母一起切到时间窗口口径 ——
+   * 否则同一屏上会同时出现「侧栏已完成 15 / 统计卡已完成 20 / 完成率 20/24」，
+   * 用户仍然会问「那 5 条去哪了」。其它视图 settledView 为 false，逐位保持改动前结果。
+   */
+  const viewStats = useMemo(() => {
+    if (!settledView) return stats
+    const done = counts.done
+    const doneAndOpen = stats.open + done
+    return {
+      ...stats,
+      done,
+      archived: counts.archive,
+      rate: doneAndOpen ? Math.round((done / doneAndOpen) * 100) : 0
+    }
+  }, [stats, counts, settledView])
+
+  /**
+   * 时间窗口的文案限定词（「近 7 天」「近 30 天」…）。
+   *
+   * 结算类视图下「已完成 / 归档 / 完成率」全部按窗口统计，同一指标在不同视图会给出
+   * 不同数值（近 7 天 15 条 / 全部 20 条）。若展示处不标明口径，用户会以为是同一个
+   * 数字在乱跳。`全部`（doneWithin = 0）不设窗口，返回空串，不加任何限定。
+   */
+  const scopeLabel = useMemo(() => {
+    if (!settledView || doneWithin <= 0) return ''
+    return DONE_WITHIN_OPTIONS.find((option) => option.value === doneWithin)?.label || ''
+  }, [settledView, doneWithin])
 
   const currentView =
     view === 'notes' ? { key: 'notes', label: '便签' } : VIEWS.find((v) => v.key === view) || VIEWS[0]
   const activeFilters =
-    types.length + priorities.length + (showDone ? 1 : 0) + (tag ? 1 : 0) + (q.trim() ? 1 : 0)
+    types.length +
+    priorities.length +
+    (showDone ? 1 : 0) +
+    (tag ? 1 : 0) +
+    (q.trim() ? 1 : 0) +
+    // 时间范围只有偏离默认值（近 7 天）且当前视图真的用它时才计入，否则"清除筛选"会莫名其妙亮起
+    (settledView && doneWithin !== DONE_WITHIN_DEFAULT ? 1 : 0)
 
   const handleCreate = useCallback(
     async (title, expand) => {
@@ -289,6 +368,21 @@ export default function App() {
       const nextStatus = memo.status === 'open' ? 'done' : 'open'
       try {
         await update(memo.id, { status: nextStatus })
+      } catch {
+        /* 已回滚并提示 */
+      }
+    },
+    [update]
+  )
+
+  /**
+   * 卡片一键置顶。只翻转 pinned，其它字段一律不传 —— 走 useMemos.update 的乐观更新 +
+   * 失败回滚通道，不新增 API、不改数据结构。
+   */
+  const handlePin = useCallback(
+    async (memo) => {
+      try {
+        await update(memo.id, { pinned: !memo.pinned })
       } catch {
         /* 已回滚并提示 */
       }
@@ -509,6 +603,7 @@ export default function App() {
     setTypes([])
     setPriorities([])
     setShowDone(false)
+    setDoneWithin(DONE_WITHIN_DEFAULT)
     setTag(null)
     setQ('')
   }, [])
@@ -548,9 +643,9 @@ export default function App() {
             <p className="topbar-sub">
               {view === 'notes'
                 ? `${noteCount} 条便签 · 随手记，不进待办列表`
-                : `${filtered.length} 条结果 · 未完成 ${stats.open} 条 · 已完成 ${stats.done} 条${
-                    stats.archived ? ` · 归档 ${stats.archived} 条` : ''
-                  }`}
+                : `${filtered.length} 条结果 · 未完成 ${stats.open} 条 · 已完成 ${counts.done} 条${
+                    counts.archive ? ` · 归档 ${counts.archive} 条` : ''
+                  }${scopeLabel ? `（${scopeLabel}）` : ''}`}
             </p>
           </div>
           <div className="topbar-tools">
@@ -605,7 +700,7 @@ export default function App() {
           <NotesView notify={notify} onCount={setNoteCount} />
         ) : (
           <>
-            <StatsBar stats={stats} />
+            <StatsBar stats={viewStats} scopeLabel={scopeLabel} />
 
             {view !== 'trash' && (
               <div className="quick-wrap">
@@ -626,9 +721,12 @@ export default function App() {
               types={types}
               priorities={priorities}
               showDone={showDone}
+              doneWithin={doneWithin}
+              showDoneWithin={settledView}
               onToggleType={toggleType}
               onTogglePriority={togglePriority}
               onToggleShowDone={() => setShowDone((v) => !v)}
+              onChangeDoneWithin={setDoneWithin}
               onReset={resetFilters}
               activeCount={activeFilters}
             />
@@ -639,7 +737,7 @@ export default function App() {
               total={filtered.length}
               ready={ready}
               counts={stats}
-              emptyText={emptyFor(view, tag, q)}
+              emptyText={emptyFor(view, tag, q, settledView ? doneWithin : 0)}
               selectedId={selectedId}
               onSelect={(memo) => setSelectedId(memo.id)}
               onToggle={handleToggle}
@@ -650,6 +748,7 @@ export default function App() {
               onEmptyTrash={handleEmptyTrash}
               rules={rules}
               onSkip={handleSkip}
+              onPin={handlePin}
             />
           </>
         )}

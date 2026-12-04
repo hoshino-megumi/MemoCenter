@@ -96,6 +96,22 @@ export function formatDate(iso) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+/**
+ * 紧凑日期时间 `MM-DD HH:mm`，用于卡片副信息（如「完成于 12-04 09:20」）。
+ *
+ * 卡片一行里已经有优先级 / 标签 / 截止时间，再塞完整年份会把行挤爆；
+ * 完成时间只需要"最近发生的先后"，年份在列表里不承载判断价值。
+ * @param {string|null|undefined} iso
+ * @returns {string} 无法解析时返回 '—'
+ */
+export function formatDayTime(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  const p = (n) => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 export function toLocalInput(iso) {
   if (!iso) return ''
   const d = new Date(iso)
