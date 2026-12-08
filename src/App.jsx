@@ -234,14 +234,26 @@ export default function App() {
   }, [reload, notify])
 
   // 主窗口静默轮询：焦点窗等外部入口对服务端的改动不会通知主窗口，这里每 30 秒补拉一次。
-  // 抽屉打开时跳过：reload 会改变 memo.status，从而触发 MemoDrawer 的表单重置 effect，
-  // 清掉用户正在输入但尚未保存的内容。失败不提示、成功不弹 toast，全程不打扰用户。
+  // 抽屉打开时**也照常拉**：跳过会让抽屉持有无限期陈旧的快照（12-07 事故：抽屉开着 → 永不刷新
+  // → 关抽屉时把整份陈旧表单写回，把别处刚做的完成覆盖成未完成）。
+  // 表单不会被冲掉，因为 MemoDrawer 的重置依赖已不含 memo.status，且保存只提交 diff。
+  // 失败不提示、成功不弹 toast，全程不打扰用户。
   useEffect(() => {
     const timer = setInterval(() => {
-      if (drawerOpenRef.current) return
       reload().catch(() => {})
     }, 30000)
     return () => clearInterval(timer)
+  }, [reload])
+
+  // 桌面端：从托盘唤回主窗时立刻刷新，避免看到离开那一刻的旧快照。
+  // 订阅函数返回取消订阅，卸载时务必调用，否则反复显示窗口会累积监听器。
+  useEffect(() => {
+    const off = window.memoDesktop?.onRefresh?.(() => {
+      reload().catch(() => {})
+    })
+    return () => {
+      off?.()
+    }
   }, [reload])
 
   const settledView = isSettledView(view)

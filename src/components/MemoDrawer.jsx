@@ -29,6 +29,49 @@ const toForm = (memo) => ({
 const pad = (n) => String(n).padStart(2, '0')
 const timeText = (date) => `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 
+/** 标签数组比较：比引用没意义，用不可见分隔符拼串后比内容（标签内不可能含 \u0000）。 */
+const sameTags = (a, b) => (a || []).join('\u0000') === (b || []).join('\u0000')
+
+/** 表单里的 isDoing 只在未完成时有效，比较前统一归一化，避免状态切换时的假差异。 */
+const isDoingOf = (formLike) => (formLike.status === 'open' ? Boolean(formLike.isDoing) : false)
+
+/**
+ * 计算表单相对「抽屉打开时快照」的差异，**只返回真正改动过的字段**。
+ *
+ * 为什么必须 diff：抽屉的 `next` 是打开抽屉那一刻的快照，如果整份写回，
+ * 任何一次「改备注 / 点一下空白 / 关掉抽屉」都会把快照里陈旧的状态覆盖到服务端 ——
+ * 这正是 12-07 事故（焦点窗已完成 → 主界面关抽屉 → done 被写回 open）的成因。
+ *
+ * 时间字段（due / reminder）在表单里是本地时间字符串，先转 ISO 再比：
+ * 清空（`fromLocalInput('') === null`）必须能与「原来的 ISO 值」判为不同、
+ * 与「原来就是 null」判为相同，否则"清空截止时间"会被当成没改。
+ *
+ * @param {object} next 当前表单
+ * @param {object} base 上次已保存（或打开时）的表单快照
+ * @returns {object} 仅含变化字段的 patch；无变化时返回 {}
+ */
+export function buildFormPatch(next, base) {
+  const patch = {}
+  const title = next.title.trim()
+  if (title !== base.title.trim()) patch.title = title
+  if (next.type !== base.type) patch.type = next.type
+  if (next.priority !== base.priority) patch.priority = next.priority
+  if (next.status !== base.status) patch.status = next.status
+  const isDoing = isDoingOf(next)
+  if (isDoing !== isDoingOf(base)) patch.isDoing = isDoing
+  if (!sameTags(next.tags, base.tags)) patch.tags = next.tags
+  const dueAt = fromLocalInput(next.due)
+  if (dueAt !== fromLocalInput(base.due)) patch.dueAt = dueAt
+  const reminderAt = fromLocalInput(next.reminder)
+  if (reminderAt !== fromLocalInput(base.reminder)) patch.reminderAt = reminderAt
+  if (next.note !== base.note) patch.note = next.note
+  if (next.pinned !== base.pinned) patch.pinned = base.pinned
+  return patch
+}
+
+/** 提交成功后作为新基线：标题已 trim，标签另存一份避免与表单共享引用。 */
+const baselineOf = (form) => ({ ...form, title: form.title.trim(), tags: [...(form.tags || [])] })
+
 export default function MemoDrawer({
   memo,
   onClose,
@@ -53,6 +96,11 @@ export default function MemoDrawer({
   const [historyVersion, setHistoryVersion] = useState(0)
   const [panel, setPanel] = useState('edit')
   const formRef = useRef(form)
+  /**
+   * 上次已保存的表单快照。`commit()` 只提交它与当前表单的差异，
+   * 因此"外部改过的状态"不会因为用户改个备注就被写回（见 buildFormPatch 注释）。
+   */
+  const baselineRef = useRef(form)
   const timer = useRef(null)
   const mounted = useRef(true)
   const saveRef = useRef(onSave)
@@ -62,6 +110,13 @@ export default function MemoDrawer({
 
   saveRef.current = onSave
   idRef.current = memo.id
+
+  /**
+   * 表单状态与库里状态不一致 = 这条在别处（焦点窗 / 另一个窗口）被改过。
+   * 只提示，不重置、不自动同步：重置会冲掉用户正在输入的内容，
+   * 自动同步等于替用户做决定；而 buildFormPatch 保证保存时不会把陈旧状态写回去。
+   */
+  const staleStatus = memo.status !== form.status ? memo.status : null
 
   useEffect(() => {
     mounted.current = true
@@ -74,12 +129,16 @@ export default function MemoDrawer({
   useEffect(() => {
     const next = toForm(memo)
     formRef.current = next
+    baselineRef.current = next
     setForm(next)
     setSavedAt(null)
     setTagInput('')
     setPending(null)
     clearTimeout(timer.current)
-  }, [memo.id, memo.status, memo.skippedAt])
+    // ⚠️ 依赖里**故意不含 memo.status**：主界面轮询会不断刷新 memo，若状态一变就重置整份表单，
+    // 用户正在输入的内容会被冲掉。状态被外部改动时改为在头部提示（见 staleStatus），
+    // 而不是重置；配合 buildFormPatch 的 diff，陈旧状态也不会被写回。
+  }, [memo.id, memo.skippedAt])
 
   useEffect(() => {
     const el = titleRef.current
@@ -105,22 +164,16 @@ export default function MemoDrawer({
 
   async function commit(next, reason) {
     if (!next.title.trim()) return
-    const patch = {
-      title: next.title.trim(),
-      type: next.type,
-      priority: next.priority,
-      status: next.status,
-      isDoing: next.status === 'open' ? Boolean(next.isDoing) : false,
-      tags: next.tags,
-      dueAt: fromLocalInput(next.due),
-      reminderAt: fromLocalInput(next.reminder),
-      note: next.note,
-      pinned: next.pinned
-    }
+    const patch = buildFormPatch(next, baselineRef.current)
+    // 没有任何改动就不发请求：`onBlur`（点一下空白）和关闭抽屉都会走到这里，
+    // 无差别提交既浪费写盘、又让"最后修改时间"凭空变化，还会把审计流水搅乱。
+    if (!Object.keys(patch).length) return
     if (reason) patch.reason = reason
     if (mounted.current) setSaving(true)
     try {
       await saveRef.current(idRef.current, patch)
+      // 只有保存成功才推进基线；失败时保持旧基线，下次保存会重新带上这些差异
+      baselineRef.current = baselineOf(next)
       if (mounted.current) {
         setSavedAt(new Date())
         setHistoryVersion((v) => v + 1)
@@ -303,6 +356,11 @@ export default function MemoDrawer({
                   ? `已保存 ${timeText(savedAt)}`
                   : '修改后自动保存'}
           </p>
+          {staleStatus && (
+            <p className="drawer-stale">
+              这条已在别处被修改为「{STATUS_LABEL[staleStatus] || staleStatus}」，保存时不会覆盖该状态
+            </p>
+          )}
         </div>
         <div className="drawer-head-tools">
           <button

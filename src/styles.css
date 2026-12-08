@@ -1203,6 +1203,18 @@ textarea {
   color: var(--text-3);
 }
 
+/* 外部（焦点窗 / 另一窗口）改过这条时的提示：只提示不重置，避免冲掉用户正在输入的内容 */
+.drawer-stale {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #854f0b;
+}
+
+[data-theme='dark'] .drawer-stale {
+  color: #ef9f27;
+}
+
 .drawer-body {
   flex: 1;
   min-height: 0;

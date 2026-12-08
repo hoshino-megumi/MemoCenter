@@ -296,11 +296,25 @@ function notify(memo) {
   pumpToasts()
 }
 
+/**
+ * 让主窗立刻重新拉取数据。
+ *
+ * 主窗是长期驻留的：退到托盘（hide）时渲染进程的定时器会被节流，
+ * 从托盘唤回时页面不会自动刷新，用户看到的是离开那一刻的旧快照
+ * （12-07「焦点窗已完成、主界面还显示未完成」就是这么来的）。
+ * 因此在窗口显示/恢复时主动推一条刷新指令，由渲染进程 reload()。
+ */
+function requestMainRefresh() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('app:refresh')
+}
+
 function createMainWindow(query = '') {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.show()
     mainWindow.focus()
     if (query) mainWindow.loadURL(`${BASE}/${query}`)
+    // 窗口本来就在前台时 show() 不会再触发 'show' 事件，这里补一次，保证唤回即刷新
+    requestMainRefresh()
     return mainWindow
   }
   mainWindow = new BrowserWindow({
@@ -315,11 +329,17 @@ function createMainWindow(query = '') {
     webPreferences: {
       preload: PRELOAD,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // 与 toast 窗保持一致：主窗退到托盘后仍要能按 30s 周期轮询，
+      // 否则定时器会被 Chromium 节流到 1 次/分钟甚至暂停，数据长期停留在旧快照。
+      backgroundThrottling: false
     }
   })
   mainWindow.loadURL(`${BASE}/${query}`)
   mainWindow.once('ready-to-show', () => mainWindow.show())
+  // hide → show、最小化 → 恢复，都补一次刷新
+  mainWindow.on('show', requestMainRefresh)
+  mainWindow.on('restore', requestMainRefresh)
   mainWindow.on('close', (event) => {
     if (quitting) return
     event.preventDefault()
